@@ -18,16 +18,16 @@
 - **Compute.** One Amazon Linux 2023 instance runs without a public IP or an SSH key. It requires IMDSv2 and uses an encrypted root volume. Administrators connect through Session Manager.
 - **Organizations.** Terraform defines a Workloads OU with service control policies (SCPs) in `policies/` to protect audit and detection services, prevent member accounts from leaving the organization, restrict regions, and deny actions by root users in member accounts. The management account is exempt from SCPs. The SCPs remain untested because this setup has no member account.
 
-## Design decisions
+## Design Decisions
 
 - Hardening is opt-in so the detective controls can measure the effect of the account-level changes.
 - The baseline places interface endpoints in one subnet to reduce cost. A production deployment places them in every Availability Zone that runs workloads.
 - Logs, SNS, and AWS Config delivery share a KMS key. The key policy limits each service to its required permissions. Backups and table data use a separate key.
 - Logs are retained for 365 days, and the CloudTrail bucket transitions logs to Glacier Instant Retrieval after 90 days.
 
-## Getting started
+## Getting Started
 
-### Deploy and verify
+### Deploy and Verify
 
 The baseline costs about $1 to $2 per day while deployed, primarily for interface endpoints, KMS, and AWS Config.
 
@@ -44,7 +44,7 @@ scripts/down.sh          # destroy everything
 
 The Terraform configuration was written, validated, scanned, and planned against a live AWS account. `terraform plan` reported 105 resources.
 
-### Static analysis
+### Static Analysis
 
 Checkov 3.4.14 results are recorded in `results/checkov-before.txt` and `results/checkov-after.txt`.
 
