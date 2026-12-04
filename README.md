@@ -2,7 +2,7 @@
 
 Terraform for a single AWS account's security and operations baseline: audit logging, detective controls, a private workload network managed through Systems Manager, backups, and cost alerts. Organizations service control policies are defined for member accounts.
 
-Status: written, validated, statically scanned, and planned against a live account (`terraform plan`: 105 resources). **Not deployed**: applying it costs about $1 to $2 a day, mainly for the interface endpoints, KMS, and AWS Config.
+Status: written, validated, statically scanned, and planned against a live AWS account (`terraform plan`: 105 resources). Running it costs about $1 to $2 a day, mainly for the interface endpoints, KMS, and AWS Config.
 
 ## What it sets up
 
@@ -48,8 +48,8 @@ scripts/restore_test.sh  # timed point-in-time restore
 scripts/down.sh          # destroy everything
 ```
 
-## Not built
+## Roadmap
 
-- Control Tower and member accounts, so the SCPs are defined but not enforced on anything.
-- Deployment and measured results: Config compliance before and after, the restore time, and patch compliance.
-- Cross-region DR, an Elastic Load Balancer, RDS, and centralized logging across multiple accounts.
+- Apply the baseline and record measured results: Config compliance before and after, restore time, and patch compliance.
+- Enforce the SCPs through Control Tower across member accounts.
+- Add cross-region DR, an Elastic Load Balancer, RDS, and centralized logging across accounts.
