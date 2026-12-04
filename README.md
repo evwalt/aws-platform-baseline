@@ -1,43 +1,35 @@
-# aws-platform-baseline
+# AWS Platform Baseline
 
-Terraform for a single AWS account's security and operations baseline: audit logging, detective controls, a private workload network managed through Systems Manager, backups, and cost alerts. Organizations service control policies are defined for member accounts.
+`aws-platform-baseline` uses Terraform to establish a security and operations baseline for a single AWS account. It combines audit logging, detective controls, a private workload network managed through Systems Manager, backups, and cost alerts.
 
-Status: written, validated, statically scanned, and planned against a live AWS account (`terraform plan`: 105 resources). Running it costs about $1 to $2 a day, mainly for the interface endpoints, KMS, and AWS Config.
+## Overview
 
-## What it sets up
+- **Audit logging** uses a multi-region CloudTrail trail with log file validation. CloudTrail writes to a versioned, private S3 bucket encrypted with a customer-managed KMS key with rotation enabled. Logs also stream to CloudWatch Logs.
+- **Alarms** use CIS-style metric filters for root account use, unauthorized API calls, console logins without MFA, IAM policy changes, CloudTrail changes, and security group changes. Each alarm publishes to an encrypted SNS topic.
+- **Detective controls** include an AWS Config recorder for all resource types with 22 managed rules, GuardDuty, and Security Hub with the AWS Foundational Security Best Practices standard.
+- **Patching** runs a daily Patch Manager scan association. A weekly maintenance window installs patches and reboots the instance if needed.
+- **Backup and disaster recovery** use a DynamoDB table with point-in-time recovery and a customer-managed key. An AWS Backup plan runs daily and retains backups in a dedicated encrypted vault for 35 days. `scripts/restore_test.sh` times a point-in-time restore and verifies that it recovered every record.
+- **Cost monitoring** uses a monthly budget with alerts when actual spend reaches 80% of the budget or forecast spend reaches 100%.
+- **Account hardening** enables S3 account-level public access block, EBS encryption by default, and a 14-character password policy when you set `-var harden=true`. AWS Config records the baseline state before hardening.
 
-- **Audit logging:** a multi-region CloudTrail trail with log file validation, written to a versioned, private S3 bucket encrypted with a customer managed KMS key (rotation on). Logs also stream to CloudWatch Logs.
-- **Alarms:** CIS-style metric filters on root account use, unauthorized API calls, console logins without MFA, IAM policy changes, CloudTrail changes, and security group changes. Each alarm publishes to an encrypted SNS topic.
-- **Detective controls:** an AWS Config recorder (all resource types) with 22 managed rules, GuardDuty, and Security Hub with the AWS Foundational Security Best Practices standard.
-- **Network:** a VPC with two private subnets and no internet gateway or NAT. Systems Manager is reached through interface endpoints and package repositories through an S3 gateway endpoint. The default security group is emptied, and VPC flow logs go to an encrypted log group.
-- **Compute:** one Amazon Linux 2023 instance with no public IP and no SSH key. IMDSv2 is required and the root volume is encrypted. It is administered through Session Manager.
-- **Patching:** a daily Patch Manager scan association, plus a weekly maintenance window that installs patches and reboots if needed.
-- **Backup and DR:** a DynamoDB table with point-in-time recovery and a customer managed key, plus an AWS Backup plan (daily, 35-day retention) into its own encrypted vault. `scripts/restore_test.sh` times a point-in-time restore and checks that every record came back.
-- **Cost:** a monthly budget with 80% actual and 100% forecast alerts.
-- **Account hardening:** S3 account-level public access block, EBS encryption by default, and a 14-character password policy, behind `-var harden=true`. Config records the "before" state first.
-- **Organizations:** a Workloads OU with SCPs that protect the audit and detection services, deny leaving the organization, restrict regions, and deny the root user in member accounts (`policies/`). SCPs never restrict the management account. There is no member account here, so they are untested.
+## Architecture
+
+- **Network.** A VPC contains two private subnets and has no internet gateway or NAT. The workload reaches Systems Manager through interface endpoints and package repositories through an S3 gateway endpoint. Terraform removes all rules from the default security group, and VPC flow logs go to an encrypted log group.
+- **Compute.** One Amazon Linux 2023 instance runs without a public IP or an SSH key. It requires IMDSv2 and uses an encrypted root volume. Administrators connect through Session Manager.
+- **Organizations.** Terraform defines a Workloads OU with service control policies (SCPs) in `policies/` to protect audit and detection services, prevent member accounts from leaving the organization, restrict regions, and deny actions by root users in member accounts. The management account is exempt from SCPs. The SCPs remain untested because this setup has no member account.
 
 ## Design decisions
 
-- Hardening is a separate switch so that the detective controls can measure what it changes.
-- Interface endpoints sit in one subnet to keep the lab cheap. A production build places them in every AZ that runs workloads.
-- One KMS key covers logs, SNS, and Config delivery, with each service granted only what it needs. Backups and table data use a separate key.
-- Log retention is 365 days, and the trail bucket archives to Glacier Instant Retrieval at 90 days.
+- Hardening is opt-in so the detective controls can measure the effect of the account-level changes.
+- The baseline places interface endpoints in one subnet to reduce cost. A production deployment places them in every Availability Zone that runs workloads.
+- Logs, SNS, and AWS Config delivery share a KMS key. The key policy limits each service to its required permissions. Backups and table data use a separate key.
+- Logs are retained for 365 days, and the CloudTrail bucket transitions logs to Glacier Instant Retrieval after 90 days.
 
-## Static analysis
+## Getting started
 
-Checkov 3.4.14 (`results/checkov-before.txt`, `results/checkov-after.txt`):
+### Deploy and verify
 
-| | Passed | Failed | Skipped |
-|---|---|---|---|
-| First scan | 198 | 23 | 0 |
-| After fixes | 210 | 0 | 12 |
-
-Fixed (11): 1-year log retention (2), SNS encryption, Config bucket KMS encryption, versioning, and lifecycle, aborting incomplete uploads, DynamoDB customer managed key, an explicit backup key policy, EBS optimization, and detailed monitoring.
-
-Accepted, with the reason inline in the code (12): access logs and cross-region replication for the log buckets, S3 event notifications, the CloudTrail SNS topic (alarms publish instead), GuardDuty organization delegation in a single account, AZ pinning, and the standard `Resource "*"` account-root statements in KMS key policies.
-
-## Run it
+The baseline costs about $1 to $2 per day while deployed, primarily for interface endpoints, KMS, and AWS Config.
 
 ```sh
 scripts/up.sh            # init and apply (costs money while deployed)
@@ -48,8 +40,25 @@ scripts/restore_test.sh  # timed point-in-time restore
 scripts/down.sh          # destroy everything
 ```
 
+## Results
+
+The Terraform configuration was written, validated, scanned, and planned against a live AWS account. `terraform plan` reported 105 resources.
+
+### Static analysis
+
+Checkov 3.4.14 results are recorded in `results/checkov-before.txt` and `results/checkov-after.txt`.
+
+| | Passed | Failed | Skipped |
+|---|---|---|---|
+| First scan | 198 | 23 | 0 |
+| After fixes | 210 | 0 | 12 |
+
+The 11 fixes covered 1-year log retention (2 findings), SNS encryption, KMS encryption, versioning, and lifecycle configuration for the AWS Config bucket, aborting incomplete uploads, a customer-managed key for DynamoDB, an explicit backup key policy, EBS optimization, and detailed monitoring.
+
+The code documents the rationale for 12 accepted findings. These cover access logging and cross-region replication for the log buckets, S3 event notifications, the CloudTrail SNS topic (alarms publish to SNS), GuardDuty organization delegation in a single account, Availability Zone pinning, and standard `Resource "*"` account-root statements in KMS key policies.
+
 ## Roadmap
 
-- Apply the baseline and record measured results: Config compliance before and after, restore time, and patch compliance.
-- Enforce the SCPs through Control Tower across member accounts.
+- Apply the baseline and record AWS Config compliance before and after hardening, restore time, and patch compliance.
+- Enforce SCPs across member accounts through AWS Control Tower.
 - Add cross-region DR, an Elastic Load Balancer, RDS, and centralized logging across accounts.
